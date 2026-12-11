@@ -49,6 +49,16 @@ function graphConfig(input: ChatInput, threadId: string) {
   }
 }
 
+/** A stored thread may only be continued by the person it was written for. */
+async function threadOpenTo(threadId: string, userId: string): Promise<boolean> {
+  const snapshot = await graph().getState({ configurable: { thread_id: threadId } })
+  if (!snapshot.createdAt) return true
+  const values: unknown = snapshot.values
+  const owner =
+    values && typeof values === "object" && "userId" in values ? values.userId : undefined
+  return typeof owner === "string" && owner === userId
+}
+
 export const chat = new Hono()
   .use("*", requireToken)
   .post("/", async (c) => {
@@ -61,6 +71,9 @@ export const chat = new Hono()
     try {
       const run = runContext(parsed.data)
       threadId = run.threadId
+      if (!(await threadOpenTo(threadId, run.userId))) {
+        return c.json({ error: "not_found" }, 404)
+      }
 
       const result = await graph().invoke(
         { input: parsed.data.message, userId: run.userId, today: run.today },
@@ -76,10 +89,7 @@ export const chat = new Hono()
       })
     } catch (error) {
       await reportHandled("chat", error, threadId)
-      return c.json(
-        { error: "failed", detail: messageOf(error), requestId: currentRequestId() },
-        500,
-      )
+      return c.json({ error: "failed", detail: "failed", requestId: currentRequestId() }, 500)
     }
   })
   /**
@@ -103,6 +113,7 @@ export const chat = new Hono()
     if (!parsed.success) return c.json({ error: "invalid_input", detail: parsed.error.issues }, 400)
 
     const { userId, threadId, today: anchor } = runContext(parsed.data)
+    if (!(await threadOpenTo(threadId, userId))) return c.json({ error: "not_found" }, 404)
 
     return streamSSE(c, async (stream) => {
       const send = (event: string, data: unknown) =>
@@ -160,6 +171,7 @@ export const chat = new Hono()
     if (!parsed.success) return c.json({ error: "invalid_input", detail: parsed.error.issues }, 400)
 
     const { userId, threadId, today: anchor } = runContext(parsed.data)
+    if (!(await threadOpenTo(threadId, userId))) return c.json({ error: "not_found" }, 404)
 
     return streamSSE(c, async (stream) => {
       await stream.writeSSE({
@@ -194,15 +206,11 @@ export const chat = new Hono()
         await reportHandled("chat/stream", error, threadId)
         await stream.writeSSE({
           event: "error",
-          data: JSON.stringify({ detail: messageOf(error), requestId: currentRequestId() }),
+          data: JSON.stringify({ detail: "failed", requestId: currentRequestId() }),
         })
       }
     })
   })
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 
 /**
  * A failure this route caught and turned into a 500 itself. Hono's error hook

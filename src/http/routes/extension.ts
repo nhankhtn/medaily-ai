@@ -79,10 +79,7 @@ export const extension = new Hono()
         threadId,
         stack,
       })
-      return c.json(
-        { error: "failed", detail: messageOf(error), requestId: currentRequestId() },
-        500,
-      )
+      return c.json({ error: "failed", detail: "failed", requestId: currentRequestId() }, 500)
     }
   })
   .post("/agent", async (c) => {
@@ -120,13 +117,6 @@ export const extension = new Hono()
         threadId,
         stack,
       })
-      return c.json(
-        { error: "failed", detail: messageOf(error), requestId: currentRequestId() },
-        500,
-      )
+      return c.json({ error: "failed", detail: "failed", requestId: currentRequestId() }, 500)
     }
   })
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
