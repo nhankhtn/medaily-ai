@@ -61,5 +61,6 @@
       "onnxruntime-node",
       "sharp"
     ]
-  }
+  },
+  "packageManager": "bun@1.2.22"
 }
